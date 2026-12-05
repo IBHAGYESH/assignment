@@ -1,5 +1,24 @@
 # Assumptions
 
+
+## Scope extension after Task 2.2
+
+Basic drag-and-drop is an interpretation of the Part 3 scenario, not an explicit Part 2 requirement. It overrides the earlier decisions that tasks have no position column and that drag-and-drop belongs only to the Part 3 RFC, and it overrides the Task 2.2 no-drag behavior.
+
+The extension implements only basic reorder and same-project status moves. Optimistic updates, virtualization, targeted cache updates, fractional ordering, real-time sync, new caching layers, and task/status/project/member CRUD remain deferred to the RFC.
+
+Implementation decisions:
+
+- `tasks.position` is a non-null integer scoped to `(organization_id, project_id, status_id)`.
+- Backfill order is deterministic: `created_at DESC, id DESC`, rows numbered from zero.
+- A deferrable unique constraint and `tasks_project_status_position_idx` enforce and support per-column position keyset pagination.
+- `taskColumn` is a new per-column query ordered by `(position, id)`; the existing Task 2.1 `tasks` query and its created-at cursor are unchanged.
+- `moveTask` reorders or changes status only within the same project, under a transaction-scoped advisory lock keyed by organization and project.
+- Owners, admins, and members can move tasks; viewers cannot. RLS remains active.
+- Cross-status moves write `task_status_changed`; pure reorders write `task_reordered`; no-op moves write nothing.
+- Drag is disabled for viewers, while filters are active, while a source or target column is partly loaded, or while another move is pending.
+- After a move, the UI refetches active task columns and the summary. It does not optimistically reposition cards.
+
 ## Confirmed by the user
 
 1. An organization is the workspace. `workspace_settings` is 1:1 with `organizations`.
@@ -27,7 +46,7 @@
 - Owners and admins can update workspace settings; only owners can delete an organization.
 - Activity payloads must be JSON objects containing both `old` and `new` keys.
 - A membership row is unique per `(organization_id, user_id)` so re-adding a removed member updates the existing row.
-- Activity event types are: `task_created`, `task_updated`, `task_status_changed`, `task_assignee_changed`, `task_priority_changed`, `task_due_date_changed`, `task_label_added`, `task_label_removed`, `comment_created`, `comment_updated`, `comment_deleted`.
+- Activity event types are: `task_created`, `task_updated`, `task_reordered`, `task_status_changed`, `task_assignee_changed`, `task_priority_changed`, `task_due_date_changed`, `task_label_added`, `task_label_removed`, `comment_created`, `comment_updated`, `comment_deleted`.
 - Activity is append-only for the application role through table grants, plus a trigger that rejects direct updates/deletes while allowing cascades from tasks and organizations.
 - Owners and admins may only soft-delete other users' comments; they cannot edit comment bodies.
 - `app_owner` owns tables and helper functions and is used for migrations and fixtures. `app_user` is the non-owner runtime role with `NOBYPASSRLS`.

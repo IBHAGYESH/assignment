@@ -1,32 +1,98 @@
 import { Box } from '@mui/material';
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCorners,
+  useSensor,
+  useSensors,
+  type DragEndEvent
+} from '@dnd-kit/core';
+import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
+import type { TaskFilterInput } from '../../generated/graphql';
 import { TaskColumn } from './TaskColumn';
-import type { TaskNode, TaskSummary } from './types';
+import {
+  resolveMove,
+  type DragSourceData,
+  type DragTargetData,
+  type MoveRequest
+} from './move-logic';
+import type { TaskSummary } from './types';
 
 export interface TaskBoardProps {
+  organizationId: string;
+  projectId: string;
   columns: TaskSummary['countsByStatus'];
-  groupedTasks: Map<string, TaskNode[]>;
+  filter: TaskFilterInput | undefined;
+  filtersActive: boolean;
+  canDrag: boolean;
+  movePending: boolean;
+  onMove: (move: MoveRequest) => void;
 }
 
-export function TaskBoard({ columns, groupedTasks }: TaskBoardProps) {
+export function TaskBoard({
+  organizationId,
+  projectId,
+  columns,
+  filter,
+  filtersActive,
+  canDrag,
+  movePending,
+  onMove
+}: TaskBoardProps) {
+  const statusFilterId = filter?.statusIds?.[0]
+    ? String(filter.statusIds[0])
+    : null;
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 5 }
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates
+    })
+  );
+
+  const handleDragEnd = (event: DragEndEvent): void => {
+    const source = event.active.data.current as DragSourceData | undefined;
+    const target = event.over?.data.current as DragTargetData | undefined;
+    const move = resolveMove(source, target, canDrag && !movePending);
+
+    if (move) {
+      onMove(move);
+    }
+  };
+
   return (
-    <Box
-      data-testid="task-board"
-      sx={{
-        display: 'flex',
-        gap: 2,
-        overflowX: 'auto',
-        alignItems: 'flex-start',
-        pb: 1
-      }}
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCorners}
+      onDragEnd={handleDragEnd}
     >
-      {columns.map((column) => (
-        <TaskColumn
-          key={column.status.id}
-          status={column.status}
-          total={column.count}
-          tasks={groupedTasks.get(column.status.id) ?? []}
-        />
-      ))}
-    </Box>
+      <Box
+        data-testid="task-board"
+        sx={{
+          display: 'flex',
+          gap: 2,
+          overflowX: 'auto',
+          alignItems: 'flex-start',
+          pb: 1
+        }}
+      >
+        {columns.map((column) => (
+          <TaskColumn
+            key={column.status.id}
+            organizationId={organizationId}
+            projectId={projectId}
+            status={column.status}
+            total={column.count}
+            filter={filter}
+            filtersActive={filtersActive}
+            statusFilterId={statusFilterId}
+            canDrag={canDrag}
+            movePending={movePending}
+          />
+        ))}
+      </Box>
+    </DndContext>
   );
 }

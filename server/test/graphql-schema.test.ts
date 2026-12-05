@@ -66,7 +66,7 @@ describe('Task 2.1 GraphQL type definitions', () => {
     ).toEqual(['BACKLOG', 'ACTIVE', 'COMPLETED', 'CANCELLED']);
   });
 
-  test('keeps Task trimmed and free of unbounded collections', () => {
+  test('keeps Task trimmed and exposes position for ordering', () => {
     const taskType = schema.getType('Task');
 
     expect(isObjectType(taskType)).toBe(true);
@@ -86,23 +86,31 @@ describe('Task 2.1 GraphQL type definitions', () => {
       'priority',
       'assignee',
       'dueDate',
+      'position',
       'createdAt',
       'updatedAt'
     ]);
     expect(fields).not.toContain('labels');
     expect(fields).not.toContain('comments');
     expect(fields).not.toContain('activity');
-    expect(fields).not.toContain('position');
   });
 
   test('exposes only the queries and inputs needed by Tasks 2.1 and 2.2', () => {
     const queryType = schema.getQueryType();
 
     expect(queryType).toBeDefined();
-    expect(schema.getMutationType()).toBeUndefined();
+    expect(schema.getMutationType()).toBeDefined();
 
     const queries = queryType?.getFields() ?? {};
-    expect(Object.keys(queries)).toEqual(['me', 'tasks', 'taskSummary']);
+    expect(Object.keys(queries)).toEqual([
+      'me',
+      'tasks',
+      'taskSummary',
+      'taskColumn',
+      'currentMembership'
+    ]);
+    const mutations = schema.getMutationType()?.getFields() ?? {};
+    expect(Object.keys(mutations)).toEqual(['moveTask']);
 
     const tasksArgs = queries.tasks?.args ?? [];
     const taskSummaryArgs = queries.taskSummary?.args ?? [];

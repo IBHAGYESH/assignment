@@ -44,3 +44,48 @@ export function decodeTaskCursor(cursor: string): TaskCursor {
     throw badUserInput('Invalid cursor');
   }
 }
+
+export interface TaskColumnCursor {
+  position: number;
+  id: string;
+}
+
+interface ColumnCursorPayload {
+  v: 1;
+  position: number;
+  id: string;
+}
+
+export function encodeTaskColumnCursor(position: number, id: string): string {
+  const payload: ColumnCursorPayload = {
+    v: 1,
+    position,
+    id
+  };
+
+  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+}
+
+export function decodeTaskColumnCursor(cursor: string): TaskColumnCursor {
+  try {
+    const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
+    const payload = JSON.parse(decoded) as Partial<ColumnCursorPayload>;
+
+    if (
+      payload.v !== 1 ||
+      typeof payload.position !== 'number' ||
+      !Number.isInteger(payload.position) ||
+      payload.position < 0 ||
+      !isUuid(payload.id)
+    ) {
+      throw new Error('invalid column cursor payload');
+    }
+
+    return {
+      position: payload.position,
+      id: payload.id
+    };
+  } catch {
+    throw badUserInput('Invalid cursor');
+  }
+}

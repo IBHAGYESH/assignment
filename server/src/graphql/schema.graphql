@@ -57,6 +57,7 @@ type Task {
   priority: TaskPriority!
   assignee: Membership
   dueDate: Date
+  position: Int!
   createdAt: DateTime!
   updatedAt: DateTime!
 }
@@ -117,4 +118,28 @@ type Query {
     after: String
   ): TaskConnection!
   taskSummary(organizationId: ID!, projectId: ID): TaskSummary!
+  taskColumn(
+    organizationId: ID!
+    projectId: ID!
+    statusId: ID!
+    filter: TaskFilterInput
+    first: Int
+    after: String
+  ): TaskConnection!
+  currentMembership(organizationId: ID!): Membership!
+}
+
+input MoveTaskInput {
+  organizationId: ID!
+  taskId: ID!
+  targetStatusId: ID!
+  targetPosition: Int!
+}
+
+type MoveTaskPayload {
+  task: Task!
+}
+
+type Mutation {
+  moveTask(input: MoveTaskInput!): MoveTaskPayload!
 }

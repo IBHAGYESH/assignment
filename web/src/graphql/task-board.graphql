@@ -4,6 +4,7 @@ fragment TaskCard on Task {
   description
   priority
   dueDate
+  position
   createdAt
   status {
     id
@@ -75,6 +76,56 @@ query TaskSummary($organizationId: ID!, $projectId: ID) {
     countsByPriority {
       priority
       count
+    }
+  }
+}
+
+
+query TaskColumn(
+  $organizationId: ID!
+  $projectId: ID!
+  $statusId: ID!
+  $filter: TaskFilterInput
+  $first: Int
+  $after: String
+) {
+  taskColumn(
+    organizationId: $organizationId
+    projectId: $projectId
+    statusId: $statusId
+    filter: $filter
+    first: $first
+    after: $after
+  ) {
+    edges {
+      cursor
+      node {
+        ...TaskCard
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+
+query CurrentMembership($organizationId: ID!) {
+  currentMembership(organizationId: $organizationId) {
+    id
+    role
+    removedAt
+    user {
+      id
+      displayName
+    }
+  }
+}
+
+mutation MoveTask($input: MoveTaskInput!) {
+  moveTask(input: $input) {
+    task {
+      ...TaskCard
     }
   }
 }

@@ -7,12 +7,18 @@ import type {
   TaskStatusRow,
   UserRow
 } from '../db/types';
-import { decodeTaskCursor, encodeTaskCursor } from './cursor';
+import {
+  decodeTaskColumnCursor,
+  decodeTaskCursor,
+  encodeTaskColumnCursor,
+  encodeTaskCursor
+} from './cursor';
 import { dateScalar, dateTimeScalar } from './scalars';
 import {
   assertDateRange,
   assertUuid,
   badUserInput,
+  forbidden,
   normalizePageSize
 } from './validation';
 
@@ -35,6 +41,32 @@ interface TasksArgs {
 interface TaskSummaryArgs {
   organizationId: string;
   projectId?: string | null;
+}
+
+interface TaskColumnArgs {
+  organizationId: string;
+  projectId: string;
+  statusId: string;
+  filter?: TaskFilterInput | null;
+  first?: number | null;
+  after?: string | null;
+}
+
+interface MoveTaskInput {
+  organizationId: string;
+  taskId: string;
+  targetStatusId: string;
+  targetPosition: number;
+}
+
+interface MoveTaskArgs {
+  input: MoveTaskInput;
+}
+
+interface PositionedTask {
+  id: string;
+  position: number;
+  status_id: string;
 }
 
 interface StatusCountRow {
@@ -196,6 +228,301 @@ async function tasks(
   };
 }
 
+async function getActiveMembership(
+  trx: NonNullable<GraphQLContext['trx']>,
+  organizationId: string,
+  userId: string
+) {
+  return trx
+    .selectFrom('memberships')
+    .select(['id', 'role'])
+    .where('organization_id', '=', organizationId)
+    .where('user_id', '=', userId)
+    .where('removed_at', 'is', null)
+    .executeTakeFirst();
+}
+
+async function currentMembership(
+  _parent: unknown,
+  args: { organizationId: string },
+  context: GraphQLContext
+) {
+  const trx = await context.requireOrganization(args.organizationId);
+  const userId = context.requireUser();
+  const membership = await getActiveMembership(trx, args.organizationId, userId);
+
+  if (!membership) {
+    throw forbidden('You are not a member of this organization');
+  }
+
+  return trx
+    .selectFrom('memberships')
+    .selectAll()
+    .where('id', '=', membership.id)
+    .executeTakeFirstOrThrow();
+}
+
+async function taskColumn(
+  _parent: unknown,
+  args: TaskColumnArgs,
+  context: GraphQLContext
+) {
+  const trx = await context.requireOrganization(args.organizationId);
+  assertUuid(args.projectId, 'projectId');
+  assertUuid(args.statusId, 'statusId');
+
+  const first = normalizePageSize(args.first);
+  const filter = args.filter ?? {};
+  assertDateRange(filter.dueDateFrom, filter.dueDateTo);
+
+  if (
+    filter.statusIds?.length &&
+    (filter.statusIds.length !== 1 || filter.statusIds[0] !== args.statusId)
+  ) {
+    throw badUserInput('taskColumn filter.statusIds must match statusId');
+  }
+
+  const assigneeIds = validateUuidList(
+    filter.assigneeMembershipIds,
+    'assigneeMembershipIds'
+  );
+  const priorities = (filter.priorities ?? []).map((priority) =>
+    priority.toLowerCase()
+  );
+  const cursor = args.after ? decodeTaskColumnCursor(args.after) : null;
+
+  let query = trx
+    .selectFrom('tasks')
+    .selectAll()
+    .where('organization_id', '=', args.organizationId)
+    .where('project_id', '=', args.projectId)
+    .where('status_id', '=', args.statusId);
+
+  if (assigneeIds.length > 0) {
+    query = query.where('assignee_membership_id', 'in', assigneeIds);
+  }
+
+  if (priorities.length > 0) {
+    query = query.where('priority', 'in', priorities);
+  }
+
+  if (filter.dueDateFrom) {
+    query = query.where('due_date', '>=', filter.dueDateFrom);
+  }
+
+  if (filter.dueDateTo) {
+    query = query.where('due_date', '<=', filter.dueDateTo);
+  }
+
+  if (cursor) {
+    query = query.where((expressionBuilder) =>
+      expressionBuilder.or([
+        expressionBuilder('position', '>', cursor.position),
+        expressionBuilder.and([
+          expressionBuilder('position', '=', cursor.position),
+          expressionBuilder('id', '>', cursor.id)
+        ])
+      ])
+    );
+  }
+
+  const rows = await query
+    .orderBy('position', 'asc')
+    .orderBy('id', 'asc')
+    .limit(first + 1)
+    .execute();
+
+  const hasNextPage = rows.length > first;
+  const page = hasNextPage ? rows.slice(0, first) : rows;
+  const edges = page.map((row) => ({
+    cursor: encodeTaskColumnCursor(row.position, row.id),
+    node: row
+  }));
+
+  return {
+    edges,
+    pageInfo: {
+      hasNextPage,
+      endCursor: edges.length > 0 ? edges[edges.length - 1].cursor : null
+    }
+  };
+}
+
+async function moveTask(
+  _parent: unknown,
+  args: MoveTaskArgs,
+  context: GraphQLContext
+) {
+  const { organizationId, taskId, targetStatusId, targetPosition } = args.input;
+  const userId = context.requireUser();
+  const trx = await context.requireOrganization(organizationId);
+  assertUuid(taskId, 'taskId');
+  assertUuid(targetStatusId, 'targetStatusId');
+
+  if (!Number.isInteger(targetPosition) || targetPosition < 0) {
+    throw badUserInput('targetPosition must be a non-negative integer');
+  }
+
+  const membership = await getActiveMembership(trx, organizationId, userId);
+
+  if (!membership) {
+    throw forbidden('You are not a member of this organization');
+  }
+
+  if (!['owner', 'admin', 'member'].includes(membership.role)) {
+    throw forbidden('Viewers cannot move tasks');
+  }
+
+  const initialTask = await trx
+    .selectFrom('tasks')
+    .select(['id', 'project_id'])
+    .where('organization_id', '=', organizationId)
+    .where('id', '=', taskId)
+    .executeTakeFirst();
+
+  if (!initialTask) {
+    throw new GraphQLError('Task not found', {
+      extensions: { code: 'NOT_FOUND' }
+    });
+  }
+
+  await sql`
+    SELECT pg_advisory_xact_lock(
+      hashtext(${`task-move:${organizationId}:${initialTask.project_id}`})::bigint
+    )
+  `.execute(trx);
+
+  const task = await trx
+    .selectFrom('tasks')
+    .selectAll()
+    .where('organization_id', '=', organizationId)
+    .where('id', '=', taskId)
+    .forUpdate()
+    .executeTakeFirst();
+
+  if (!task) {
+    throw new GraphQLError('Task not found', {
+      extensions: { code: 'NOT_FOUND' }
+    });
+  }
+
+  const targetStatus = await trx
+    .selectFrom('task_statuses')
+    .select(['id'])
+    .where('organization_id', '=', organizationId)
+    .where('project_id', '=', task.project_id)
+    .where('id', '=', targetStatusId)
+    .executeTakeFirst();
+
+  if (!targetStatus) {
+    throw badUserInput('targetStatusId must belong to the task project');
+  }
+
+  const sourceStatusId = task.status_id;
+  const sourceTasks = await trx
+    .selectFrom('tasks')
+    .select(['id', 'position', 'status_id'])
+    .where('organization_id', '=', organizationId)
+    .where('project_id', '=', task.project_id)
+    .where('status_id', '=', sourceStatusId)
+    .orderBy('position', 'asc')
+    .orderBy('id', 'asc')
+    .execute();
+
+  const targetTasks =
+    sourceStatusId === targetStatusId
+      ? sourceTasks
+      : await trx
+          .selectFrom('tasks')
+          .select(['id', 'position', 'status_id'])
+          .where('organization_id', '=', organizationId)
+          .where('project_id', '=', task.project_id)
+          .where('status_id', '=', targetStatusId)
+          .orderBy('position', 'asc')
+          .orderBy('id', 'asc')
+          .execute();
+
+  const sourceList: PositionedTask[] = sourceTasks
+    .filter((row) => row.id !== task.id)
+    .map((row) => ({ ...row }));
+  const targetList: PositionedTask[] =
+    sourceStatusId === targetStatusId
+      ? sourceList.map((row) => ({ ...row }))
+      : targetTasks.map((row) => ({ ...row }));
+
+  const clampedPosition = Math.min(targetPosition, targetList.length);
+
+  if (sourceStatusId === targetStatusId && clampedPosition === task.position) {
+    return { task };
+  }
+
+  targetList.splice(clampedPosition, 0, {
+    id: task.id,
+    position: clampedPosition,
+    status_id: targetStatusId
+  });
+
+  const updates: Array<{
+    id: string;
+    statusId: string;
+    position: number;
+  }> = [];
+
+  if (sourceStatusId !== targetStatusId) {
+    sourceList.forEach((row, index) => {
+      if (row.position !== index) {
+        updates.push({ id: row.id, statusId: sourceStatusId, position: index });
+      }
+    });
+  }
+
+  targetList.forEach((row, index) => {
+    if (row.id === task.id || row.position !== index) {
+      updates.push({ id: row.id, statusId: targetStatusId, position: index });
+    }
+  });
+
+  for (const update of updates) {
+    await trx
+      .updateTable('tasks')
+      .set({
+        status_id: update.statusId,
+        position: update.position
+      })
+      .where('id', '=', update.id)
+      .execute();
+  }
+
+  const eventType =
+    sourceStatusId === targetStatusId
+      ? 'task_reordered'
+      : 'task_status_changed';
+  const payload = JSON.stringify({
+    old: { statusId: sourceStatusId, position: task.position },
+    new: { statusId: targetStatusId, position: clampedPosition }
+  });
+
+  await sql`
+    INSERT INTO activity_events
+      (organization_id, task_id, actor_membership_id, event_type, payload)
+    VALUES (
+      ${organizationId},
+      ${task.id},
+      ${membership.id},
+      ${eventType},
+      ${payload}::jsonb
+    )
+  `.execute(trx);
+
+  const updatedTask = await trx
+    .selectFrom('tasks')
+    .selectAll()
+    .where('id', '=', task.id)
+    .executeTakeFirstOrThrow();
+
+  return { task: updatedTask };
+}
+
 async function taskSummary(
   _parent: unknown,
   args: TaskSummaryArgs,
@@ -304,7 +631,12 @@ const resolvers = {
   Query: {
     me,
     tasks,
-    taskSummary
+    taskSummary,
+    taskColumn,
+    currentMembership
+  },
+  Mutation: {
+    moveTask
   },
   Task: {
     organizationId: (task: TaskRow) => task.organization_id,

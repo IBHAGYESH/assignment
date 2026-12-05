@@ -57,6 +57,7 @@ export interface TaskRow {
   assignee_membership_id: string | null;
   created_by_membership_id: string | null;
   due_date: string | null;
+  position: number;
   created_at: Date;
   updated_at: Date;
 }

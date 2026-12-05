@@ -5,13 +5,14 @@ import {
   Box,
   Button,
   Container,
+  LinearProgress,
   Skeleton,
   Stack,
   Typography
 } from '@mui/material';
 import {
-  TaskSummaryDocument,
-  TasksDocument
+  CurrentMembershipDocument,
+  TaskSummaryDocument
 } from '../../generated/graphql';
 import { PriorityChart } from './PriorityChart';
 import { SummaryStats } from './SummaryStats';
@@ -20,10 +21,9 @@ import { TaskFilters } from './TaskFilters';
 import {
   EMPTY_FILTERS,
   buildTaskFilter,
-  groupTasksByStatus,
-  mergeTaskEdges,
   type TaskFilters as Filters
 } from './types';
+import { useMoveTask } from './useMoveTask';
 
 export interface TaskBoardPageProps {
   organizationId: string;
@@ -59,81 +59,34 @@ export function TaskBoardPage({
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
 
   const taskFilter = useMemo(() => buildTaskFilter(filters), [filters]);
-  const tasksVariables = useMemo(
-    () => ({
-      organizationId,
-      projectId,
-      filter: taskFilter,
-      first: 50
-    }),
-    [organizationId, projectId, taskFilter]
-  );
+  const filtersActive = Object.values(filters).some((value) => value !== '');
   const summaryVariables = useMemo(
     () => ({ organizationId, projectId }),
     [organizationId, projectId]
   );
 
-  const tasksQuery = useQuery(TasksDocument, {
-    variables: tasksVariables,
-    notifyOnNetworkStatusChange: true,
-    fetchPolicy: 'cache-and-network'
-  });
   const summaryQuery = useQuery(TaskSummaryDocument, {
     variables: summaryVariables,
     fetchPolicy: 'cache-and-network'
   });
+  const membershipQuery = useQuery(CurrentMembershipDocument, {
+    variables: { organizationId },
+    fetchPolicy: 'cache-and-network'
+  });
+  const move = useMoveTask({ organizationId });
 
   const retry = async (): Promise<void> => {
-    await Promise.all([tasksQuery.refetch(), summaryQuery.refetch()]);
+    await Promise.all([summaryQuery.refetch(), membershipQuery.refetch()]);
   };
 
-  const loadMore = async (): Promise<void> => {
-    const endCursor =
-      tasksQuery.data?.tasks.pageInfo.endCursor ??
-      tasksQuery.previousData?.tasks.pageInfo.endCursor;
-
-    if (!endCursor || tasksQuery.loading) {
-      return;
-    }
-
-    await tasksQuery.fetchMore({
-      variables: {
-        ...tasksVariables,
-        after: endCursor
-      },
-      updateQuery: (previous, { fetchMoreResult }) => {
-        if (!fetchMoreResult) {
-          return previous;
-        }
-
-        return {
-          ...previous,
-          tasks: {
-            ...fetchMoreResult.tasks,
-            edges: mergeTaskEdges(
-              previous.tasks.edges,
-              fetchMoreResult.tasks.edges
-            ),
-            pageInfo: fetchMoreResult.tasks.pageInfo
-          }
-        };
-      }
-    });
-  };
-
-  const tasksData = tasksQuery.data ?? tasksQuery.previousData;
   const summaryData = summaryQuery.data ?? summaryQuery.previousData;
-  const initialLoading =
-    (tasksQuery.loading && !tasksData) ||
-    (summaryQuery.loading && !summaryData);
+  const summary = summaryData?.taskSummary;
 
-  if (initialLoading) {
+  if (summaryQuery.loading && !summary) {
     return <BoardSkeleton />;
   }
 
-  const error = tasksQuery.error ?? summaryQuery.error;
-
-  if (error && (!tasksData || !summaryData)) {
+  if (summaryQuery.error && !summary) {
     return (
       <Container maxWidth={false} sx={{ py: 4 }}>
         <Alert
@@ -144,23 +97,27 @@ export function TaskBoardPage({
             </Button>
           }
         >
-          Unable to load the task board: {error.message}
+          Unable to load the task board: {summaryQuery.error.message}
         </Alert>
       </Container>
     );
   }
 
-  const summary = summaryData?.taskSummary;
-
   if (!summary) {
     return <BoardSkeleton />;
   }
 
-  const edges = tasksData?.tasks.edges ?? [];
-  const groupedTasks = groupTasksByStatus(edges);
+  const membership =
+    membershipQuery.data?.currentMembership ??
+    membershipQuery.previousData?.currentMembership;
+  const isViewer = membership?.role === 'VIEWER';
+  const canDrag =
+    Boolean(membership) &&
+    !isViewer &&
+    !filtersActive &&
+    !move.loading;
   const emptyProject = summary.totalCount === 0;
-  const filteredEmpty = !emptyProject && edges.length === 0;
-  const hasFilters = Object.entries(filters).some(([, value]) => value !== '');
+  const pageError = summaryQuery.error ?? membershipQuery.error;
 
   return (
     <Container maxWidth={false} sx={{ py: 4 }}>
@@ -174,7 +131,7 @@ export function TaskBoardPage({
           </Typography>
         </Box>
 
-        {error ? (
+        {pageError ? (
           <Alert
             severity="error"
             action={
@@ -183,9 +140,24 @@ export function TaskBoardPage({
               </Button>
             }
           >
-            Some board data may be stale: {error.message}
+            Some board data may be stale: {pageError.message}
           </Alert>
         ) : null}
+
+        {move.error ? (
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={() => void move.retry()}>
+                Retry move
+              </Button>
+            }
+          >
+            Could not move task: {move.error}
+          </Alert>
+        ) : null}
+
+        {move.loading ? <LinearProgress data-testid="move-pending" /> : null}
 
         <SummaryStats summary={summary} />
         <PriorityChart summary={summary} />
@@ -197,51 +169,38 @@ export function TaskBoardPage({
           onChange={setFilters}
         />
 
+        {isViewer ? (
+          <Alert severity="info" data-testid="viewer-readonly">
+            View only. Viewers cannot move tasks.
+          </Alert>
+        ) : null}
+
+        {filtersActive ? (
+          <Alert severity="info" data-testid="drag-disabled-filters">
+            Clear filters to reorder tasks.
+          </Alert>
+        ) : null}
+
         {emptyProject ? (
           <Alert severity="info" data-testid="empty-project">
             No tasks have been created in this project yet.
           </Alert>
         ) : null}
 
-        {filteredEmpty ? (
-          <Alert
-            severity="info"
-            data-testid="empty-filtered"
-            action={
-              <Button
-                color="inherit"
-                size="small"
-                onClick={() => setFilters(EMPTY_FILTERS)}
-              >
-                Clear filters
-              </Button>
-            }
-          >
-            No tasks match the current filters.
-          </Alert>
-        ) : null}
-
         {!emptyProject ? (
-          <>
-            <TaskBoard
-              columns={summary.countsByStatus}
-              groupedTasks={groupedTasks}
-            />
-            {tasksData?.tasks.pageInfo.hasNextPage ? (
-              <Box>
-                <Button
-                  variant="contained"
-                  onClick={() => void loadMore()}
-                  disabled={tasksQuery.loading}
-                >
-                  {tasksQuery.loading ? 'Loading…' : 'Load more'}
-                </Button>
-              </Box>
-            ) : null}
-          </>
+          <TaskBoard
+            organizationId={organizationId}
+            projectId={projectId}
+            columns={summary.countsByStatus}
+            filter={taskFilter}
+            filtersActive={filtersActive}
+            canDrag={canDrag}
+            movePending={move.loading}
+            onMove={(request) => void move.execute(request)}
+          />
         ) : null}
 
-        {hasFilters ? (
+        {filtersActive ? (
           <Typography variant="caption" color="text.secondary">
             Filters are applied server-side. Column totals remain project-wide.
           </Typography>

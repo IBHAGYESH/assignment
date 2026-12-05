@@ -320,14 +320,35 @@ export async function createTask(
     assigneeMembershipId?: string | null;
     createdByMembershipId?: string | null;
     dueDate?: string | null;
+    position?: number | null;
     createdAt?: string | Date | null;
   } = {}
 ): Promise<TaskFixture> {
   return withAdmin(async (client) => {
     const result = await client.query<{ id: string }>(
       `INSERT INTO tasks
-         (organization_id, project_id, status_id, title, priority, assignee_membership_id, created_by_membership_id, due_date, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()))
+         (organization_id, project_id, status_id, title, priority, assignee_membership_id, created_by_membership_id, due_date, position, created_at)
+       VALUES (
+         $1,
+         $2,
+         $3,
+         $4,
+         $5,
+         $6,
+         $7,
+         $8,
+         COALESCE(
+           $9,
+           (
+             SELECT COALESCE(MAX(position) + 1, 0)
+             FROM tasks
+             WHERE organization_id = $1
+               AND project_id = $2
+               AND status_id = $3
+           )
+         ),
+         COALESCE($10::timestamptz, now())
+       )
        RETURNING id`,
       [
         organizationId,
@@ -338,6 +359,7 @@ export async function createTask(
         options.assigneeMembershipId ?? null,
         options.createdByMembershipId ?? null,
         options.dueDate ?? null,
+        options.position ?? null,
         options.createdAt ?? null
       ]
     );

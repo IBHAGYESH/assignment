@@ -1,5 +1,11 @@
 import { http, HttpResponse } from 'msw';
-import { buildSummary, buildTasksPage } from './fixtures';
+import {
+  buildCurrentMembership,
+  buildSummary,
+  buildTaskColumnPage,
+  buildTasksPage,
+  defaultTasks
+} from './fixtures';
 
 export const GRAPHQL_URL = 'http://localhost:4000/';
 
@@ -44,6 +50,46 @@ export const handlers = [
 
     if (operationName === 'Tasks') {
       return HttpResponse.json({ data: { tasks: buildTasksPage(variables) } });
+    }
+
+    if (operationName === 'TaskColumn') {
+      return HttpResponse.json({
+        data: { taskColumn: buildTaskColumnPage(variables) }
+      });
+    }
+
+    if (operationName === 'CurrentMembership') {
+      return HttpResponse.json({
+        data: { currentMembership: buildCurrentMembership() }
+      });
+    }
+
+    if (operationName === 'MoveTask') {
+      const input = (variables.input ?? {}) as {
+        taskId?: string;
+        targetStatusId?: string;
+        targetPosition?: number;
+      };
+      const task = defaultTasks.find((row) => row.id === input.taskId) ?? defaultTasks[0];
+      const status =
+        task.status.id === input.targetStatusId
+          ? task.status
+          : {
+              ...task.status,
+              id: input.targetStatusId ?? task.status.id
+            };
+
+      return HttpResponse.json({
+        data: {
+          moveTask: {
+            task: {
+              ...task,
+              status,
+              position: input.targetPosition ?? task.position
+            }
+          }
+        }
+      });
     }
 
     return HttpResponse.json(

@@ -35,6 +35,7 @@ export function buildTask(overrides: Partial<TaskCardFragment> = {}): TaskCardFr
     description: null,
     priority: 'MEDIUM' as TaskPriority,
     dueDate: null,
+    position: 0,
     createdAt: '2026-01-01T00:00:00.000Z',
     status: statuses[0],
     assignee: null,
@@ -48,6 +49,7 @@ export const defaultTasks: TaskCardFragment[] = [
     title: 'Ship onboarding',
     priority: 'HIGH',
     dueDate: '2026-01-10',
+    position: 0,
     createdAt: '2026-01-05T00:00:00.000Z',
     status: statuses[0],
     assignee: memberships[0]
@@ -56,6 +58,7 @@ export const defaultTasks: TaskCardFragment[] = [
     id: 'task-2',
     title: 'Write release notes',
     priority: 'LOW',
+    position: 1,
     createdAt: '2026-01-04T00:00:00.000Z',
     status: statuses[0]
   }),
@@ -64,6 +67,7 @@ export const defaultTasks: TaskCardFragment[] = [
     title: 'Fix login regression',
     priority: 'URGENT',
     dueDate: '2026-01-02',
+    position: 0,
     createdAt: '2026-01-03T00:00:00.000Z',
     status: statuses[1],
     assignee: memberships[1]
@@ -73,6 +77,7 @@ export const defaultTasks: TaskCardFragment[] = [
     title: 'Publish launch notes',
     priority: 'MEDIUM',
     dueDate: '2026-01-01',
+    position: 0,
     createdAt: '2026-01-02T00:00:00.000Z',
     status: statuses[2],
     assignee: memberships[0]
@@ -82,6 +87,7 @@ export const defaultTasks: TaskCardFragment[] = [
     title: 'Plan Q3 roadmap',
     priority: 'HIGH',
     dueDate: '2026-01-12',
+    position: 2,
     createdAt: '2026-01-01T00:00:00.000Z',
     status: statuses[0],
     assignee: memberships[0]
@@ -182,4 +188,79 @@ export function buildTasksPage(
       endCursor: edges.length ? edges[edges.length - 1].cursor : null
     }
   } as unknown as TasksQuery['tasks'];
+}
+
+
+export function buildTaskColumnPage(
+  variables: Record<string, unknown> = {},
+  tasks: TaskCardFragment[] = defaultTasks
+): TasksQuery['tasks'] {
+  const statusId = String(variables.statusId ?? '');
+  const filter = (variables.filter ?? {}) as {
+    assigneeMembershipIds?: string[];
+    priorities?: string[];
+    dueDateFrom?: string;
+    dueDateTo?: string;
+    statusIds?: string[];
+  };
+
+  const filtered = tasks
+    .filter((task) => task.status.id === statusId)
+    .filter((task) => {
+      if (
+        filter.assigneeMembershipIds?.length &&
+        (!task.assignee || !filter.assigneeMembershipIds.includes(task.assignee.id))
+      ) {
+        return false;
+      }
+      if (filter.priorities?.length && !filter.priorities.includes(task.priority)) {
+        return false;
+      }
+      if (filter.dueDateFrom && (!task.dueDate || task.dueDate < filter.dueDateFrom)) {
+        return false;
+      }
+      if (filter.dueDateTo && (!task.dueDate || task.dueDate > filter.dueDateTo)) {
+        return false;
+      }
+      return true;
+    })
+    .sort(
+      (a, b) =>
+        a.position - b.position || a.id.localeCompare(b.id)
+    );
+
+  const after = typeof variables.after === 'string' ? variables.after : undefined;
+  let start = 0;
+  if (after) {
+    const index = filtered.findIndex((task) => `cursor-${task.id}` === after);
+    start = index >= 0 ? index + 1 : 0;
+  }
+
+  const first = typeof variables.first === 'number' ? variables.first : 50;
+  const page = filtered.slice(start, start + first);
+  const edges = page.map((node) => ({
+    __typename: 'TaskEdge',
+    cursor: `cursor-${node.id}`,
+    node
+  }));
+
+  return {
+    __typename: 'TaskConnection',
+    edges,
+    pageInfo: {
+      __typename: 'PageInfo',
+      hasNextPage: start + page.length < filtered.length,
+      endCursor: edges.length ? edges[edges.length - 1].cursor : null
+    }
+  } as unknown as TasksQuery['tasks'];
+}
+
+export function buildCurrentMembership(role: 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER' = 'OWNER') {
+  return {
+    __typename: 'Membership',
+    id: 'current-membership',
+    role,
+    removedAt: null,
+    user: { __typename: 'User', id: 'current-user', displayName: 'Current User' }
+  };
 }

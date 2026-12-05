@@ -165,6 +165,7 @@ Comment and activity timelines use `(organization_id, task_id, created_at, id)` 
 | `tasks_pkey` | Task lookup. |
 | `tasks_org_id_key` | Composite FK target. |
 | `tasks_project_status_created_idx` | Single project/status board rows and status counts. |
+| `tasks_project_status_position_idx` | Per-column position/id keyset pagination for the drag-and-drop board. |
 | `tasks_org_created_idx` | Organization-only board keyset order. |
 | `tasks_org_project_created_idx` | Project-filtered board keyset order. |
 | `tasks_assignee_due_date_idx` | Assigned/overdue tasks, assignee due ranges. |
@@ -209,3 +210,12 @@ Use expand-and-contract for production changes:
 4. Contract: remove old columns, tables, and indexes after all consumers stop using them.
 
 For large tables, use `CREATE INDEX CONCURRENTLY` outside the transactional runner, or add a nontransactional migration mode. Rollback is a forward fix plus the compatibility window, not editing an applied migration. `011_task_query_indexes.sql` is transactional for this small assessment database; apply the same SQL concurrently in production.
+
+
+## Drag-and-drop extension
+
+Task ordering adds `tasks.position`, a non-null integer scoped to `(organization_id, project_id, status_id)`. Existing rows are backfilled deterministically by `created_at DESC, id DESC` and numbered from zero. A deferrable unique constraint and `tasks_project_status_position_idx` support contiguous per-column ordering and keyset pagination on `(position, id)`.
+
+The existing `tasks` query remains the Task 2.1 cross-column query ordered by `(created_at, id)`. The board uses a new `taskColumn` query for one status at a time, ordered by `(position, id)`. The new `moveTask` mutation reorders within a column or moves a task between statuses of the same project. It runs in one transaction under an advisory lock keyed by organization and project, renumbers affected columns, and writes activity in the same transaction.
+
+Cross-status moves record `task_status_changed`; pure reorders record `task_reordered`; no-op moves record nothing. Viewers cannot move tasks. Filters, partially loaded columns, and pending moves disable dragging because the target position would otherwise be ambiguous.

@@ -41,6 +41,36 @@ async function main(): Promise<void> {
   await client.connect();
 
   try {
+    if (process.argv.includes('--all')) {
+      const rows = await client.query<{
+        user_id: string;
+        email: string;
+        organization_name: string;
+        role: string;
+        removed_at: Date | null;
+      }>(
+        `SELECT
+           u.id AS user_id,
+           u.email,
+           o.name AS organization_name,
+           m.role,
+           m.removed_at
+         FROM memberships m
+         JOIN users u ON u.id = m.user_id
+         JOIN organizations o ON o.id = m.organization_id
+         ORDER BY o.name, u.email`
+      );
+
+      for (const row of rows.rows) {
+        const status = row.removed_at ? ' (removed)' : '';
+        console.log(
+          `${row.email}\t${row.organization_name}\t${row.role}${status}\t${signToken(row.user_id, secret)}`
+        );
+      }
+
+      return;
+    }
+
     const result = email
       ? await client.query<{ id: string; email: string }>(
           'SELECT id, email FROM users WHERE lower(email) = lower($1)',

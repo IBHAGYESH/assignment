@@ -9,6 +9,7 @@
     "db:migrate:test": "tsx src/db/migrate.ts --test",
     "db:seed": "tsx scripts/seed.ts",
     "dev:token": "tsx scripts/dev-token.ts",
+    "dev:tokens": "tsx scripts/dev-token.ts --all",
     "test": "jest --runInBand",
     "typecheck": "tsc --noEmit"
   },
