@@ -162,6 +162,21 @@ export async function resetDatabase(): Promise<void> {
   });
 }
 
+export async function createUserWithoutMembership(
+  prefix = 'user'
+): Promise<{ userId: string; email: string }> {
+  const suffix = randomUUID().slice(0, 8);
+  const email = `${prefix}-${suffix}@example.com`;
+
+  return withAdmin(async (client) => {
+    const result = await client.query<{ id: string }>(
+      'INSERT INTO users (email, display_name) VALUES ($1, $2) RETURNING id',
+      [email, `${prefix} user`]
+    );
+    return { userId: result.rows[0].id, email };
+  });
+}
+
 export async function seedOrganization(prefix = 'org'): Promise<OrganizationFixture> {
   const suffix = randomUUID().slice(0, 8);
   const slug = `${prefix.toLowerCase()}-${suffix}`;
@@ -305,13 +320,14 @@ export async function createTask(
     assigneeMembershipId?: string | null;
     createdByMembershipId?: string | null;
     dueDate?: string | null;
+    createdAt?: string | Date | null;
   } = {}
 ): Promise<TaskFixture> {
   return withAdmin(async (client) => {
     const result = await client.query<{ id: string }>(
       `INSERT INTO tasks
-         (organization_id, project_id, status_id, title, priority, assignee_membership_id, created_by_membership_id, due_date)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         (organization_id, project_id, status_id, title, priority, assignee_membership_id, created_by_membership_id, due_date, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()))
        RETURNING id`,
       [
         organizationId,
@@ -321,7 +337,8 @@ export async function createTask(
         options.priority ?? 'medium',
         options.assigneeMembershipId ?? null,
         options.createdByMembershipId ?? null,
-        options.dueDate ?? null
+        options.dueDate ?? null,
+        options.createdAt ?? null
       ]
     );
     return { taskId: result.rows[0].id };

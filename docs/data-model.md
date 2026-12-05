@@ -1,6 +1,6 @@
 # Task Board Data Model
 
-This document describes `server/db/migrations/001_schema.sql` through `009_task_board_indexes.sql` and `server/src/graphql/schema.graphql`. The SQL migrations and SDL are the source of truth.
+This document describes `server/db/migrations/001_schema.sql` through `011_task_query_indexes.sql` and `server/src/graphql/schema.graphql`. The SQL migrations and SDL are the source of truth.
 
 ## Model rationale and relationships
 
@@ -12,7 +12,7 @@ All tenant tables carry `organization_id`. Parent tables expose `UNIQUE (organiz
 
 ### GraphQL alignment
 
-GraphQL types map directly to these tables. `Task.assignee` and `Comment.author` are `Membership`, not `User`, because membership is organization-specific. `Task.status` is `TaskStatus`, and the enums mirror the database checks. `Membership.removedAt`, `Comment.deletedAt`, and `ActivityEvent.payload` expose soft-delete and audit fields.
+Task 2.1 exposes a trimmed GraphQL API. `Task.assignee` is a `Membership` because membership is organization-specific. `Task.status` is `TaskStatus`, and enums mirror database checks. Raw nested collections are not exposed; tasks use a paginated connection and summary aggregates.
 
 ### Entity relationships
 
@@ -83,24 +83,24 @@ WHERE t.organization_id = app.current_organization_id()
 ORDER BY t.due_date, t.created_at, t.id;
 ```
 
-The board query filters by project, status, priority, assignee, and due-date range, then uses the stable `(created_at, id)` cursor:
+The Task 2.1 board query requires an organization, accepts an optional project, filters by status, priority, assignee, and due-date range, and uses an opaque `(created_at DESC, id DESC)` keyset cursor:
 
 ```sql
 SELECT t.id, t.title, t.priority, t.due_date, t.status_id, t.created_at
 FROM tasks t
 WHERE t.organization_id = app.current_organization_id()
-  AND t.project_id = $1
+  AND ($1::uuid IS NULL OR t.project_id = $1)
   AND t.status_id = ANY($2::uuid[])
   AND ($3::text[] IS NULL OR t.priority = ANY($3::text[]))
   AND ($4::uuid[] IS NULL OR t.assignee_membership_id = ANY($4::uuid[]))
   AND ($5::date IS NULL OR t.due_date >= $5)
   AND ($6::date IS NULL OR t.due_date <= $6)
-  AND (t.created_at, t.id) > ($7::timestamptz, $8::uuid)
-ORDER BY t.created_at, t.id
+  AND (t.created_at, t.id) < ($7::timestamptz, $8::uuid)
+ORDER BY t.created_at DESC, t.id DESC
 LIMIT $9;
 ```
 
-Summary queries use the project status rows as the spine so statuses with zero tasks still appear, then count tasks per assignee and project-scoped overdue tasks:
+Summary queries use the status rows as the spine so statuses with zero tasks appear, then count tasks per assignee, priorities, and timezone-aware overdue tasks:
 
 ```sql
 SELECT s.id, s.name, s.category, s.position, count(t.id) AS task_count
@@ -164,7 +164,9 @@ Comment and activity timelines use `(organization_id, task_id, created_at, id)` 
 | `labels_organization_id_idx` | Label list. |
 | `tasks_pkey` | Task lookup. |
 | `tasks_org_id_key` | Composite FK target. |
-| `tasks_project_status_created_idx` | Board rows, status counts, cursor order. |
+| `tasks_project_status_created_idx` | Single project/status board rows and status counts. |
+| `tasks_org_created_idx` | Organization-only board keyset order. |
+| `tasks_org_project_created_idx` | Project-filtered board keyset order. |
 | `tasks_assignee_due_date_idx` | Assigned/overdue tasks, assignee due ranges. |
 | `tasks_due_date_idx` | Org-wide due/overdue ranges. |
 | `tasks_priority_idx` | Priority filter/distribution. |
@@ -184,7 +186,7 @@ No latency, throughput, or speedup numbers are claimed; these indexes are mapped
 
 ## Multi-tenancy isolation
 
-Isolation uses a shared schema, `organization_id` on every tenant table, composite foreign keys, and PostgreSQL row-level security. The runtime connects as non-owner `app_user`. Every request transaction sets `app.current_user_id`; after a verified membership lookup, it sets `app.current_organization_id`. RLS helpers are `SECURITY DEFINER` with a fixed `search_path` so policy checks can read memberships without recursive RLS. Missing context fails closed and returns no tenant rows.
+Isolation uses a shared schema, `organization_id` on every tenant table, composite foreign keys, and row-level security. The runtime uses non-owner `app_user`. Every request transaction sets `app.current_user_id`; after a verified membership lookup, it sets `app.current_organization_id`. Helpers are `SECURITY DEFINER` with a fixed `search_path`. Missing context returns no tenant rows. Organization creation is controlled by `app.bootstrap_organization`; self-membership insertion is denied. Active members can read the current organization roster, including removed memberships and assignees; removed users have no access.
 
 Isolation limits:
 
@@ -197,7 +199,7 @@ Isolation limits:
 
 ## Migration strategy
 
-The migration runner applies plain SQL files in lexical order, records each filename and SHA-256 checksum in `schema_migrations`, uses an advisory lock, and wraps each file in a transaction. Applied migrations are immutable; schema changes are new files such as `009_task_board_indexes.sql`.
+The runner applies plain SQL files in lexical order, records each filename and SHA-256 checksum in `schema_migrations`, uses an advisory lock, and wraps each file in a transaction. Applied migrations are immutable; schema changes are new files such as `010_membership_security.sql` and `011_task_query_indexes.sql`.
 
 Use expand-and-contract for production changes:
 
@@ -206,4 +208,4 @@ Use expand-and-contract for production changes:
 3. Switch: move reads/writes to the new structure behind a feature flag while keeping the old structure compatible.
 4. Contract: remove old columns, tables, and indexes after all consumers stop using them.
 
-For large tables, use `CREATE INDEX CONCURRENTLY` outside the transactional runner, or add a nontransactional migration mode. Rollback is a forward fix plus the compatibility window, not editing an applied migration. `009_task_board_indexes.sql` is transactional for this small assessment database; apply the same SQL concurrently in production.
+For large tables, use `CREATE INDEX CONCURRENTLY` outside the transactional runner, or add a nontransactional migration mode. Rollback is a forward fix plus the compatibility window, not editing an applied migration. `011_task_query_indexes.sql` is transactional for this small assessment database; apply the same SQL concurrently in production.
