@@ -1,9 +1,10 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { Client } from 'pg';
 import { signToken } from '../src/auth/jwt';
 
-dotenv.config({ path: path.resolve(__dirname, '../../../.env'), quiet: true });
+dotenv.config({ path: path.resolve(__dirname, '../.env'), quiet: true });
 dotenv.config({ quiet: true });
 
 const databaseUrl =
@@ -31,12 +32,10 @@ async function main(): Promise<void> {
     throw new Error('JWT_SECRET is required');
   }
 
-  const email = argumentValue('--email');
+  const requestedEmail = argumentValue('--email');
   const userId = argumentValue('--user-id');
-
-  if (!email && !userId) {
-    throw new Error('Provide --email or --user-id');
-  }
+  const email = requestedEmail ?? (userId ? null : 'member@example.com');
+  const writeWebEnv = process.argv.includes('--write-web-env');
 
   const client = new Client({ connectionString: databaseUrl });
   await client.connect();
@@ -56,7 +55,23 @@ async function main(): Promise<void> {
       throw new Error('User not found');
     }
 
-    console.log(signToken(result.rows[0].id, secret));
+    const token = signToken(result.rows[0].id, secret);
+
+    if (writeWebEnv) {
+      const webEnvPath = path.resolve(__dirname, '../../web/.env');
+      const tokenLine = `VITE_GRAPHQL_TOKEN=${token}`;
+      const current = existsSync(webEnvPath)
+        ? readFileSync(webEnvPath, 'utf8')
+        : '';
+      const next = /^VITE_GRAPHQL_TOKEN=.*$/m.test(current)
+        ? current.replace(/^VITE_GRAPHQL_TOKEN=.*$/m, tokenLine)
+        : `${current.trimEnd()}\n${tokenLine}\n`;
+
+      writeFileSync(webEnvPath, next);
+      console.error(`Updated ${webEnvPath}`);
+    }
+
+    console.log(token);
   } finally {
     await client.end();
   }

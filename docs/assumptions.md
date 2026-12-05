@@ -34,7 +34,7 @@
 - RLS is enabled but not forced in this task. Forcing RLS would require a separate `BYPASSRLS` helper owner.
 - Plain SQL migrations are executed by a small `pg`-based runner. Kysely is used for Task 2 data access and query building.
 - Supertest is used for the Task 2.1 API tests against Apollo Server.
-- The `/web` and `/docs` npm workspaces are deferred until their respective tasks. The repository layout remains `/server`, `/web`, and `/docs`.
+- `/web` is now an npm workspace. `/docs` remains a documentation directory and is not an npm workspace.
 
 ## Implementation notes and deviations
 
@@ -46,6 +46,7 @@
 - `workspace_settings` is created by an `AFTER INSERT` trigger on `organizations`.
 - Package versions are pinned. TypeScript is pinned to `5.9.3` because `ts-jest` 29 does not support TypeScript 7. GraphQL is pinned to `16.15.0` for Apollo Server 5 compatibility. Kysely is pinned to `0.28.11` because `0.29` is ESM-only and the Jest setup runs CommonJS.
 - Server tests use Jest, `pg`, Kysely, and Supertest against the real Docker PostgreSQL test database.
+- Web tests use Jest, React Testing Library, and MSW with jsdom. GraphQL types and typed document nodes are generated from the server schema.
 - JWT identifies the user only. Organization membership is verified server-side on every request, and a request is scoped to one organization.
 - Organization creation is controlled by `app.bootstrap_organization`; direct self-membership insertion is denied.
 - Active members can read the current organization roster and removed assignees. Removed users still have no organization access.

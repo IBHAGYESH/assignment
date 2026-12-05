@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "types": ["jest", "node", "vite/client"]
+  },
+  "include": ["src", "jest.setup.ts"],
+  "exclude": ["src/main.tsx"]
+}

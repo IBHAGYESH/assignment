@@ -1,0 +1,80 @@
+fragment TaskCard on Task {
+  id
+  title
+  description
+  priority
+  dueDate
+  createdAt
+  status {
+    id
+    name
+    category
+    position
+  }
+  assignee {
+    id
+    removedAt
+    user {
+      id
+      displayName
+    }
+  }
+}
+
+query Tasks(
+  $organizationId: ID!
+  $projectId: ID
+  $filter: TaskFilterInput
+  $first: Int
+  $after: String
+) {
+  tasks(
+    organizationId: $organizationId
+    projectId: $projectId
+    filter: $filter
+    first: $first
+    after: $after
+  ) {
+    edges {
+      cursor
+      node {
+        ...TaskCard
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+
+query TaskSummary($organizationId: ID!, $projectId: ID) {
+  taskSummary(organizationId: $organizationId, projectId: $projectId) {
+    totalCount
+    overdueCount
+    countsByStatus {
+      status {
+        id
+        name
+        category
+        position
+      }
+      count
+    }
+    tasksPerAssignee {
+      membership {
+        id
+        removedAt
+        user {
+          id
+          displayName
+        }
+      }
+      count
+    }
+    countsByPriority {
+      priority
+      count
+    }
+  }
+}
