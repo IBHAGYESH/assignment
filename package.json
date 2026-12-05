@@ -1,0 +1,16 @@
+{
+  "name": "task-board-assessment",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "server"
+  ],
+  "scripts": {
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down",
+    "db:migrate": "npm run db:migrate --workspace server",
+    "db:migrate:test": "npm run db:migrate:test --workspace server",
+    "test": "npm run test --workspace server",
+    "typecheck": "npm run typecheck --workspace server"
+  }
+}

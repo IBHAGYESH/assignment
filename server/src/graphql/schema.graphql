@@ -1,0 +1,156 @@
+scalar DateTime
+scalar Date
+scalar JSON
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum StatusCategory {
+  BACKLOG
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum ActivityType {
+  TASK_CREATED
+  TASK_UPDATED
+  TASK_STATUS_CHANGED
+  TASK_ASSIGNEE_CHANGED
+  TASK_PRIORITY_CHANGED
+  TASK_DUE_DATE_CHANGED
+  TASK_LABEL_ADDED
+  TASK_LABEL_REMOVED
+  COMMENT_CREATED
+  COMMENT_UPDATED
+  COMMENT_DELETED
+}
+
+type Organization {
+  id: ID!
+  name: String!
+  slug: String!
+  settings: WorkspaceSettings!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  memberships: [Membership!]!
+  projects: [Project!]!
+}
+
+type WorkspaceSettings {
+  organization: Organization!
+  timezone: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type User {
+  id: ID!
+  email: String!
+  displayName: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  memberships: [Membership!]!
+}
+
+type Membership {
+  id: ID!
+  organization: Organization!
+  user: User!
+  role: OrgRole!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  removedAt: DateTime
+}
+
+type Project {
+  id: ID!
+  organization: Organization!
+  name: String!
+  description: String
+  archivedAt: DateTime
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  statuses: [TaskStatus!]!
+  tasks: [Task!]!
+}
+
+type TaskStatus {
+  id: ID!
+  project: Project!
+  name: String!
+  category: StatusCategory!
+  position: Int!
+  isDefault: Boolean!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type Label {
+  id: ID!
+  organization: Organization!
+  name: String!
+  color: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type Task {
+  id: ID!
+  organizationId: ID!
+  project: Project!
+  status: TaskStatus!
+  title: String!
+  description: String
+  priority: TaskPriority!
+  assignee: Membership
+  dueDate: Date
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  labels: [Label!]!
+  comments: [Comment!]!
+  activity: [ActivityEvent!]!
+}
+
+type TaskLabel {
+  task: Task!
+  label: Label!
+  createdAt: DateTime!
+}
+
+type Comment {
+  id: ID!
+  task: Task!
+  author: Membership
+  body: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  deletedAt: DateTime
+}
+
+type ActivityEvent {
+  id: ID!
+  task: Task!
+  actor: Membership
+  type: ActivityType!
+  payload: JSON!
+  createdAt: DateTime!
+}
+
+type Query {
+  me: User
+  organization(id: ID!): Organization
+  project(id: ID!): Project
+  task(id: ID!): Task
+}

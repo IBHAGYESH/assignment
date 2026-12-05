@@ -1,0 +1,25 @@
+{
+  "name": "@assignment/server",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:migrate:test": "tsx src/db/migrate.ts --test",
+    "test": "jest --runInBand",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "dotenv": "18.0.10",
+    "graphql": "17.1.0",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/jest": "30.0.0",
+    "@types/node": "22.20.7",
+    "@types/pg": "8.23.1",
+    "jest": "30.5.2",
+    "ts-jest": "29.4.15",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}
