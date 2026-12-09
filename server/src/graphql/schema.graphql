@@ -108,6 +108,13 @@ type TaskSummary {
   countsByPriority: [PriorityCount!]!
 }
 
+type Comment {
+  id: ID!
+  body: String!
+  createdAt: DateTime!
+  author: Membership
+}
+
 type Query {
   me: User!
   tasks(
@@ -127,6 +134,7 @@ type Query {
     after: String
   ): TaskConnection!
   currentMembership(organizationId: ID!): Membership!
+  comments(organizationId: ID!, taskId: ID!): [Comment!]!
 }
 
 input MoveTaskInput {
@@ -140,6 +148,13 @@ type MoveTaskPayload {
   task: Task!
 }
 
+input AddCommentInput {
+  organizationId: ID!
+  taskId: ID!
+  body: String!
+}
+
 type Mutation {
   moveTask(input: MoveTaskInput!): MoveTaskPayload!
+  addComment(input: AddCommentInput!): ID!
 }

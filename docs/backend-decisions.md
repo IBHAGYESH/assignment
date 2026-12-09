@@ -14,3 +14,8 @@ The tradeoff is one transaction per request, which limits query parallelism but 
 ## Drag-and-drop extension
 
 Task position is a contiguous integer per `(organization_id, project_id, status_id)`. The `taskColumn` query adds per-column keyset pagination on `(position, id)` while the Task 2.1 `tasks` query keeps its created-at cursor. `moveTask` reorders within a column or moves between statuses in the same project. It validates role and tenant scope, takes a transaction-scoped advisory lock keyed by organization and project, renumbers affected columns, and writes activity in the same transaction. Cross-status moves use `task_status_changed`; pure reorders use `task_reordered`. Viewers are rejected before writes, and RLS remains the final enforcement layer.
+
+
+## Comments
+
+`comments(organizationId, taskId)` returns non-deleted comments ordered by creation time, with the author resolved through the per-request membership DataLoader. `addComment(input)` returns only the created comment ID. The resolver requires an active owner/admin/member, verifies the task belongs to the current organization, trims the body, rejects empty bodies and bodies over 2,000 characters, and inserts through the existing comments RLS policy. Expected refusals use typed GraphQL errors, and stack traces are stripped from responses.

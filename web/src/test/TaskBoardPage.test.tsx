@@ -421,6 +421,20 @@ describe('TaskBoardPage', () => {
     ).not.toBeInTheDocument();
   });
 
+
+  test('opens the comments dialog from a task card', async () => {
+    const user = userEvent.setup();
+    renderBoard();
+    await screen.findByText('Ship onboarding');
+
+    await user.click(
+      screen.getAllByRole('button', { name: /View comments for/ })[0]
+    );
+
+    expect(await screen.findByText('No comments yet.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Comment')).toBeInTheDocument();
+  });
+
   test('viewer role disables drag controls', async () => {
     server.use(
       http.post(GRAPHQL_URL, async ({ request }) =>

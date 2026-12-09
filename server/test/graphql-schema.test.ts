@@ -26,7 +26,9 @@ describe('Task 2.1 GraphQL type definitions', () => {
       'StatusCount',
       'AssigneeCount',
       'PriorityCount',
-      'TaskSummary'
+      'TaskSummary',
+      'Comment',
+      'AddCommentInput'
     ];
 
     for (const typeName of expectedTypes) {
@@ -38,7 +40,6 @@ describe('Task 2.1 GraphQL type definitions', () => {
       'WorkspaceSettings',
       'Label',
       'TaskLabel',
-      'Comment',
       'ActivityEvent',
       'ActivityType',
       'JSON'
@@ -107,10 +108,11 @@ describe('Task 2.1 GraphQL type definitions', () => {
       'tasks',
       'taskSummary',
       'taskColumn',
-      'currentMembership'
+      'currentMembership',
+      'comments'
     ]);
     const mutations = schema.getMutationType()?.getFields() ?? {};
-    expect(Object.keys(mutations)).toEqual(['moveTask']);
+    expect(Object.keys(mutations)).toEqual(['moveTask', 'addComment']);
 
     const tasksArgs = queries.tasks?.args ?? [];
     const taskSummaryArgs = queries.taskSummary?.args ?? [];

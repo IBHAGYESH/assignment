@@ -21,6 +21,7 @@ export interface TaskCardProps {
   columnHasNextPage: boolean;
   columnLoading: boolean;
   columnError: boolean;
+  onComments: (task: TaskNode) => void;
 }
 
 export function TaskCard({
@@ -29,7 +30,8 @@ export function TaskCard({
   movePending,
   columnHasNextPage,
   columnLoading,
-  columnError
+  columnError,
+  onComments
 }: TaskCardProps) {
   const {
     attributes,
@@ -100,6 +102,15 @@ export function TaskCard({
         <Typography variant="caption" color="text.secondary">
           {assignee}
         </Typography>
+        <Button
+          size="small"
+          variant="text"
+          sx={{ alignSelf: 'flex-start' }}
+          aria-label={`View comments for ${task.title}`}
+          onClick={() => onComments(task)}
+        >
+          Comments
+        </Button>
       </Stack>
     </Paper>
   );

@@ -32,6 +32,7 @@ export interface TaskColumnProps {
   statusFilterId: string | null;
   canDrag: boolean;
   movePending: boolean;
+  onComments: (task: TaskNode) => void;
 }
 
 export function TaskColumn({
@@ -43,7 +44,8 @@ export function TaskColumn({
   filtersActive,
   statusFilterId,
   canDrag,
-  movePending
+  movePending,
+  onComments
 }: TaskColumnProps) {
   const variables = useMemo(
     () => ({
@@ -184,6 +186,7 @@ export function TaskColumn({
                 columnHasNextPage={hasNextPage}
                 columnLoading={loading}
                 columnError={Boolean(error)}
+                onComments={onComments}
               />
             ))}
           </Stack>

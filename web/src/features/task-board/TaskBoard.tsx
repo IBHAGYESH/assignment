@@ -17,7 +17,7 @@ import {
   type DragTargetData,
   type MoveRequest
 } from './move-logic';
-import type { TaskSummary } from './types';
+import type { TaskNode, TaskSummary } from './types';
 
 export interface TaskBoardProps {
   organizationId: string;
@@ -28,6 +28,7 @@ export interface TaskBoardProps {
   canDrag: boolean;
   movePending: boolean;
   onMove: (move: MoveRequest) => void;
+  onComments: (task: TaskNode) => void;
 }
 
 export function TaskBoard({
@@ -38,7 +39,8 @@ export function TaskBoard({
   filtersActive,
   canDrag,
   movePending,
-  onMove
+  onMove,
+  onComments
 }: TaskBoardProps) {
   const statusFilterId = filter?.statusIds?.[0]
     ? String(filter.statusIds[0])
@@ -90,6 +92,7 @@ export function TaskBoard({
             statusFilterId={statusFilterId}
             canDrag={canDrag}
             movePending={movePending}
+            onComments={onComments}
           />
         ))}
       </Box>

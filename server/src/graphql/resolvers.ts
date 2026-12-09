@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql';
 import { sql } from 'kysely';
 import type { GraphQLContext } from './context';
 import type {
+  CommentRow,
   MembershipRow,
   TaskRow,
   TaskStatusRow,
@@ -61,6 +62,21 @@ interface MoveTaskInput {
 
 interface MoveTaskArgs {
   input: MoveTaskInput;
+}
+
+interface CommentsArgs {
+  organizationId: string;
+  taskId: string;
+}
+
+interface AddCommentInput {
+  organizationId: string;
+  taskId: string;
+  body: string;
+}
+
+interface AddCommentArgs {
+  input: AddCommentInput;
 }
 
 interface PositionedTask {
@@ -348,6 +364,95 @@ async function taskColumn(
   };
 }
 
+async function comments(
+  _parent: unknown,
+  args: CommentsArgs,
+  context: GraphQLContext
+) {
+  const trx = await context.requireOrganization(args.organizationId);
+  assertUuid(args.taskId, 'taskId');
+
+  const task = await trx
+    .selectFrom('tasks')
+    .select(['id'])
+    .where('organization_id', '=', args.organizationId)
+    .where('id', '=', args.taskId)
+    .executeTakeFirst();
+
+  if (!task) {
+    throw new GraphQLError('Task not found in this organization', {
+      extensions: { code: 'NOT_FOUND' }
+    });
+  }
+
+  return trx
+    .selectFrom('comments')
+    .selectAll()
+    .where('organization_id', '=', args.organizationId)
+    .where('task_id', '=', args.taskId)
+    .where('deleted_at', 'is', null)
+    .orderBy('created_at', 'asc')
+    .orderBy('id', 'asc')
+    .execute();
+}
+
+async function addComment(
+  _parent: unknown,
+  args: AddCommentArgs,
+  context: GraphQLContext
+) {
+  const { organizationId, taskId, body: rawBody } = args.input;
+  const userId = context.requireUser();
+  const trx = await context.requireOrganization(organizationId);
+  assertUuid(taskId, 'taskId');
+
+  const body = rawBody.trim();
+
+  if (body.length === 0) {
+    throw badUserInput('Comment body cannot be empty');
+  }
+
+  if ([...body].length > 2000) {
+    throw badUserInput('Comment body must be 2,000 characters or fewer');
+  }
+
+  const membership = await getActiveMembership(trx, organizationId, userId);
+
+  if (!membership) {
+    throw forbidden('You are not a member of this organization');
+  }
+
+  if (!['owner', 'admin', 'member'].includes(membership.role)) {
+    throw forbidden('Viewers cannot comment');
+  }
+
+  const task = await trx
+    .selectFrom('tasks')
+    .select(['id'])
+    .where('organization_id', '=', organizationId)
+    .where('id', '=', taskId)
+    .executeTakeFirst();
+
+  if (!task) {
+    throw new GraphQLError('Task not found in this organization', {
+      extensions: { code: 'NOT_FOUND' }
+    });
+  }
+
+  const comment = await trx
+    .insertInto('comments')
+    .values({
+      organization_id: organizationId,
+      task_id: taskId,
+      author_membership_id: membership.id,
+      body
+    })
+    .returning(['id'])
+    .executeTakeFirstOrThrow();
+
+  return comment.id;
+}
+
 async function moveTask(
   _parent: unknown,
   args: MoveTaskArgs,
@@ -633,10 +738,12 @@ const resolvers = {
     tasks,
     taskSummary,
     taskColumn,
-    currentMembership
+    currentMembership,
+    comments
   },
   Mutation: {
-    moveTask
+    moveTask,
+    addComment
   },
   Task: {
     organizationId: (task: TaskRow) => task.organization_id,
@@ -711,6 +818,23 @@ const resolvers = {
   },
   TaskStatus: {
     category: (status: TaskStatusRow) => status.category.toUpperCase()
+  },
+  Comment: {
+    createdAt: (comment: CommentRow) => comment.created_at,
+    author: async (
+      comment: CommentRow,
+      _args: unknown,
+      context: GraphQLContext
+    ) => {
+      if (!comment.author_membership_id) {
+        return null;
+      }
+
+      return getLoaders(context).membership.load({
+        organizationId: comment.organization_id,
+        id: comment.author_membership_id
+      });
+    }
   },
   AssigneeCount: {
     membership: async (

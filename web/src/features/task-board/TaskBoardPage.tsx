@@ -14,6 +14,7 @@ import {
   CurrentMembershipDocument,
   TaskSummaryDocument
 } from '../../generated/graphql';
+import { CommentsDialog } from './CommentsDialog';
 import { PriorityChart } from './PriorityChart';
 import { SummaryStats } from './SummaryStats';
 import { TaskBoard } from './TaskBoard';
@@ -21,7 +22,8 @@ import { TaskFilters } from './TaskFilters';
 import {
   EMPTY_FILTERS,
   buildTaskFilter,
-  type TaskFilters as Filters
+  type TaskFilters as Filters,
+  type TaskNode
 } from './types';
 import { useMoveTask } from './useMoveTask';
 
@@ -57,6 +59,7 @@ export function TaskBoardPage({
   projectName
 }: TaskBoardPageProps) {
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [commentTask, setCommentTask] = useState<TaskNode | null>(null);
 
   const taskFilter = useMemo(() => buildTaskFilter(filters), [filters]);
   const filtersActive = Object.values(filters).some((value) => value !== '');
@@ -116,6 +119,7 @@ export function TaskBoardPage({
     !isViewer &&
     !filtersActive &&
     !move.loading;
+  const canComment = Boolean(membership) && !isViewer;
   const emptyProject = summary.totalCount === 0;
   const pageError = summaryQuery.error ?? membershipQuery.error;
 
@@ -197,6 +201,7 @@ export function TaskBoardPage({
             canDrag={canDrag}
             movePending={move.loading}
             onMove={(request) => void move.execute(request)}
+            onComments={setCommentTask}
           />
         ) : null}
 
@@ -206,6 +211,14 @@ export function TaskBoardPage({
           </Typography>
         ) : null}
       </Stack>
+
+      <CommentsDialog
+        open={Boolean(commentTask)}
+        task={commentTask}
+        organizationId={organizationId}
+        canComment={canComment}
+        onClose={() => setCommentTask(null)}
+      />
     </Container>
   );
 }

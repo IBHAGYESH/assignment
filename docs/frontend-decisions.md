@@ -14,3 +14,8 @@ GraphQL types and typed document nodes are generated from the server schema with
 ## Drag-and-drop
 
 The board uses dnd-kit sortable columns. Drag is enabled only for owners, admins, and members, only when no filter is active, only when source and target columns are fully loaded, and only when no move is pending. Otherwise cards and drop targets are disabled with an explanation. A successful move calls `moveTask` and refetches active task columns and the summary; there is no optimistic card movement. A failed move keeps the board unchanged and shows a Retry move action. Pure drag resolution is separated into `resolveMove` so it can be tested without relying on jsdom drag simulation.
+
+
+## Comments
+
+Each task card opens a comments dialog that loads the task's comments and shows author, timestamp, and body. Viewers can read comments but do not receive a composer. Owners, admins, and members can submit a trimmed comment of up to 2,000 characters; the dialog shows validation, pending, and server errors without clearing the draft. `addComment` returns only the comment ID, so the dialog refetches the comments query after success rather than updating a comment cache entry.

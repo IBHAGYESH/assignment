@@ -1,3 +1,5 @@
+import type { Generated } from 'kysely';
+
 export interface OrganizationRow {
   id: string;
   name: string;
@@ -62,6 +64,17 @@ export interface TaskRow {
   updated_at: Date;
 }
 
+export interface CommentRow {
+  id: Generated<string>;
+  organization_id: string;
+  task_id: string;
+  author_membership_id: string | null;
+  body: string;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  deleted_at: Date | null;
+}
+
 export interface WorkspaceSettingsRow {
   organization_id: string;
   timezone: string;
@@ -76,5 +89,6 @@ export interface Database {
   projects: ProjectRow;
   task_statuses: TaskStatusRow;
   tasks: TaskRow;
+  comments: CommentRow;
   workspace_settings: WorkspaceSettingsRow;
 }

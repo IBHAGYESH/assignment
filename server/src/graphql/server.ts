@@ -14,7 +14,15 @@ const cleanupPlugin: ApolloServerPlugin<GraphQLContext> = {
       async didEncounterErrors() {
         hadErrors = true;
       },
-      async willSendResponse({ contextValue }) {
+      async willSendResponse({ contextValue, response }) {
+        if (response.body.kind === 'single') {
+          for (const error of response.body.singleResult.errors ?? []) {
+            if (error.extensions) {
+              delete error.extensions.stacktrace;
+            }
+          }
+        }
+
         if (contextValue) {
           await contextValue.cleanup(!hadErrors);
         }

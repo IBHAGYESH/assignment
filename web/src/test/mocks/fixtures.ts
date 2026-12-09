@@ -264,3 +264,17 @@ export function buildCurrentMembership(role: 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIE
     user: { __typename: 'User', id: 'current-user', displayName: 'Current User' }
   };
 }
+
+
+export function buildComment(
+  overrides: Record<string, unknown> = {}
+) {
+  return {
+    __typename: 'Comment',
+    id: 'comment-1',
+    body: 'A seeded comment',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    author: memberships[0],
+    ...overrides
+  };
+}

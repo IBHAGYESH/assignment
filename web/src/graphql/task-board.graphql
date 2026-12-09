@@ -129,3 +129,23 @@ mutation MoveTask($input: MoveTaskInput!) {
     }
   }
 }
+
+query Comments($organizationId: ID!, $taskId: ID!) {
+  comments(organizationId: $organizationId, taskId: $taskId) {
+    id
+    body
+    createdAt
+    author {
+      id
+      removedAt
+      user {
+        id
+        displayName
+      }
+    }
+  }
+}
+
+mutation AddComment($input: AddCommentInput!) {
+  addComment(input: $input)
+}

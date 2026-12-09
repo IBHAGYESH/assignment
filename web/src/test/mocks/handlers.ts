@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw';
 import {
+  buildComment,
   buildCurrentMembership,
   buildSummary,
   buildTaskColumnPage,
@@ -61,6 +62,16 @@ export const handlers = [
     if (operationName === 'CurrentMembership') {
       return HttpResponse.json({
         data: { currentMembership: buildCurrentMembership() }
+      });
+    }
+
+    if (operationName === 'Comments') {
+      return HttpResponse.json({ data: { comments: [] } });
+    }
+
+    if (operationName === 'AddComment') {
+      return HttpResponse.json({
+        data: { addComment: buildComment().id }
       });
     }
 
